@@ -1,0 +1,64 @@
+import time
+import re
+import os
+from collections import defaultdict
+
+# Configuration
+LOG_FILE = "/var/log/auth.log"  # Ubuntu/Debian SSH log path (Use /var/log/secure for RHEL/CentOS)
+MAX_FAILED_ATTEMPTS = 5
+BANNED_IPS_FILE = "banned_ips.txt"
+
+# Regex pattern to match failed SSH logins
+# Example log: "Failed password for invalid user admin from 192.168.1.50 port 54321 ssh2"
+FAILED_LOGIN_PATTERN = re.compile(r"Failed password for .* from ([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)")
+
+failed_attempts = defaultdict(int)
+banned_ips = set()
+
+def ban_ip(ip_address):
+    """Simulates banning an IP and sending a security alert."""
+    if ip_address not in banned_ips:
+        banned_ips.add(ip_address)
+        print(f"\n[🚨 SECURITY ALERT] IP {ip_address} has exceeded {MAX_FAILED_ATTEMPTS} failed login attempts!")
+        print(f"[🛡️ ACTION] Banning IP: {ip_address} via iptables firewall...")
+        
+        # In a real environment, you would execute a firewall command here:
+        # os.system(f"sudo iptables -A INPUT -s {ip_address} -j DROP")
+        
+        with open(BANNED_IPS_FILE, "a") as f:
+            f.write(f"{ip_address}\n")
+
+def monitor_logs():
+    """Continuously monitors the log file for new entries."""
+    print(f"[*] Starting Server Threat Detector...")
+    print(f"[*] Monitoring {LOG_FILE} for brute-force attacks...\n")
+    
+    try:
+        with open(LOG_FILE, "r") as file:
+            # Go to the end of the file
+            file.seek(0, os.SEEK_END)
+            
+            while True:
+                line = file.readline()
+                if not line:
+                    time.sleep(1) # Wait for new logs to be written
+                    continue
+                
+                # Check if the line contains a failed login attempt
+                match = FAILED_LOGIN_PATTERN.search(line)
+                if match:
+                    ip_address = match.group(1)
+                    failed_attempts[ip_address] += 1
+                    
+                    print(f"[!] Failed SSH login detected from: {ip_address} (Attempt {failed_attempts[ip_address]})")
+                    
+                    if failed_attempts[ip_address] >= MAX_FAILED_ATTEMPTS:
+                        ban_ip(ip_address)
+                        
+    except FileNotFoundError:
+        print(f"[❌ ERROR] Log file not found: {LOG_FILE}. Ensure you have root privileges.")
+    except KeyboardInterrupt:
+        print("\n[*] Stopping Threat Detector. Stay secure!")
+
+if __name__ == "__main__":
+    monitor_logs()
